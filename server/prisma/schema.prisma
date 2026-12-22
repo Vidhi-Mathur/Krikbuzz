@@ -1,0 +1,191 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Get a free hosted Postgres database in seconds: `npx create-db`
+
+generator client {
+  provider = "prisma-client"
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum UserRole {
+  FAN
+  ADMIN
+}
+
+enum MatchStatus {
+  UPCOMING
+  LIVE
+  COMPLETED
+}
+
+enum InningsStatus {
+  NOT_STARTED
+  IN_PROGRESS
+  COMPLETED
+}
+
+enum PredictionBucket {
+  RUNS_0_5
+  RUNS_6_10
+  RUNS_11_PLUS
+}
+
+enum ExtraType {
+  WIDE
+  NO_BALL
+  BYE
+  LEG_BYE
+  PENALTY
+}
+
+enum CommentaryStatus {
+  PENDING
+  GENERATED
+  FAILED
+}
+
+//1: N Prediction, Chat
+model User {
+  id       String   @id @default(uuid())
+  name     String
+  email    String   @unique
+  password String
+  role     UserRole @default(FAN)
+
+  predictions Prediction[]
+  chats       Chat[]
+
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+}
+
+//1: N inning, balls, prediction, chats
+model Match {
+  id             String      @id @default(uuid())
+  slug           String      @unique
+  name           String
+  team1          String
+  team2          String
+  status         MatchStatus @default(UPCOMING)
+  currentInnings Int         @default(1)
+
+  innings     Innings[]
+  balls       Ball[]
+  predictions Prediction[]
+  chats       Chat[]
+
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  @@index([status])
+}
+
+//1: 1 Match, 1: N ball, prediction
+model Innings {
+  id            String        @id @default(uuid())
+  matchId       String
+  inningsNumber Int
+  battingTeam   String
+  bowlingTeam   String
+  status        InningsStatus @default(NOT_STARTED)
+
+  match       Match        @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  balls       Ball[]
+  predictions Prediction[]
+
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  @@unique([matchId, inningsNumber])
+  @@index([matchId])
+}
+
+//1: 1 Match, Innings, Commentry
+model Ball {
+  id             String @id @default(uuid())
+  matchId        String
+  inningsId      String
+  seq            Int
+  overNumber     Int
+  deliveryNumber Int
+
+  batsman String
+  bowler  String
+
+  batsmanRuns Int        @default(0)
+  extras      Int        @default(0)
+  totalRuns   Int        @default(0)
+  extraType   ExtraType?
+
+  isLegal    Boolean @default(true)
+  isWicket   Boolean @default(false)
+  wicketType String?
+
+  match   Match   @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  innings Innings @relation(fields: [inningsId], references: [id], onDelete: Cascade)
+
+  commentary BallCommentary?
+
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+
+  @@unique([matchId, seq])
+  @@index([matchId, seq])
+  @@index([inningsId, seq])
+}
+
+//1: 1 User, Match, innings
+model Prediction {
+  id            String           @id @default(uuid())
+  userId        String
+  matchId       String
+  inningsId     String
+  inningsNumber Int
+  overNumber    Int
+  bucket        PredictionBucket
+  points        Int?
+  scoredAt      DateTime?        @db.Timestamptz(3)
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  match   Match   @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  innings Innings @relation(fields: [inningsId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+
+  @@unique([userId, matchId, inningsNumber, overNumber])
+  @@index([matchId, inningsNumber, overNumber])
+  @@index([userId, matchId])
+}
+
+//1: 1 User, Match
+model Chat {
+  id      String @id @default(uuid())
+  userId  String
+  matchId String
+  text    String
+
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  match Match @relation(fields: [matchId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([matchId, createdAt])
+  @@index([userId, createdAt])
+}
+
+//1: 1 Ball
+model BallCommentary {
+  id      String           @id @default(uuid())
+  ballId  String           @unique
+  content String?
+  status  CommentaryStatus @default(PENDING)
+
+  ball Ball @relation(fields: [ballId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+}
