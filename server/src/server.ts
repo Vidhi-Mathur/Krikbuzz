@@ -2,6 +2,15 @@ import "dotenv/config"
 import express, { type Express, type Request, type Response, type NextFunction } from "express";
 export const app: Express = express()
 import apiRoutes from "./routes/route.ts"
+import prisma from "./config/prisma.ts";
+import { ballSimulator } from "./services/simulator.ts";
+import { attachWebsocket } from "./services/broadcast.ts";
+import cors from "cors"
+
+app.use(cors({
+    origin: process.env.CLIENT_URL ?? "http://localhost:3000",
+    credentials: true,
+}));
 
 app.use(express.json({limit: '50mb'}))
 
@@ -17,6 +26,20 @@ app.use((err: Error & { statusCode?: number }, req: Request, res: Response, next
 
 const PORT = process.env.PORT || 5000;
 
-app.listen(PORT, () => {
-    console.log(`Server running on port ${PORT}`);
+const server = app.listen(PORT, async () => {
+    try {
+        const demoMatch = await prisma.match.findUnique({
+            where: { slug: "demo" },
+            select: { id: true, status: true }
+        });
+        if(demoMatch?.status === "LIVE"){
+            ballSimulator(demoMatch.id);
+            console.log("Demo match simulator started");
+        }
+    } 
+    catch(err){
+        console.error("Failed to start demo simulator:", err);
+    }
 });
+
+attachWebsocket(server);

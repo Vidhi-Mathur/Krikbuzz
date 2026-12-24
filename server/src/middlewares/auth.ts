@@ -1,6 +1,6 @@
 import 'dotenv/config'
 import type { Request, Response, NextFunction } from "express";
-import { type JwtPayload, TokenExpiredError, verify } from "jsonwebtoken";
+import jwt, { type JwtPayload } from "jsonwebtoken";
 
 export const authorizationMiddleware = (req: Request, res: Response, next: NextFunction) => {
     try {
@@ -18,14 +18,14 @@ export const authorizationMiddleware = (req: Request, res: Response, next: NextF
         }   
         let decodedToken: JwtPayload
         try {
-            const decoded = verify(token, secret)
+            const decoded = jwt.verify(token, secret)
             if(typeof decoded === "string") {
                 return res.status(401).json({ message: "Invalid token" });
             }
             decodedToken = decoded
         }
         catch(err){
-            if(err instanceof TokenExpiredError){
+            if(err instanceof jwt.TokenExpiredError){
                 return res.status(401).json({message: 'Token expired'})
             }
             return res.status(401).json({message: 'Invalid token'})

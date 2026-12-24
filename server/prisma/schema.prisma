@@ -30,9 +30,9 @@ enum InningsStatus {
 }
 
 enum PredictionBucket {
-  RUNS_0_5
-  RUNS_6_10
-  RUNS_11_PLUS
+  RUNS_0_5    @map("0-5")
+  RUNS_6_10   @map("6-10")
+  RUNS_11_PLUS @map("11+")
 }
 
 enum ExtraType {
@@ -73,6 +73,7 @@ model Match {
   team2          String
   status         MatchStatus @default(UPCOMING)
   currentInnings Int         @default(1)
+  lastSeq        Int         @default(0)
 
   innings     Innings[]
   balls       Ball[]
@@ -93,6 +94,9 @@ model Innings {
   battingTeam   String
   bowlingTeam   String
   status        InningsStatus @default(NOT_STARTED)
+  runs          Int           @default(0)
+  wickets       Int           @default(0)
+  legalBalls    Int           @default(0)
 
   match       Match        @relation(fields: [matchId], references: [id], onDelete: Cascade)
   balls       Ball[]

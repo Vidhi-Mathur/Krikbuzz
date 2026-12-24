@@ -1,29 +1,12 @@
-import type { Request, Response, NextFunction } from "express";
+import type { NextFunction, Request, Response } from "express";
+import prisma from "../config/prisma.ts";
 
-export const checkHealth = (req: Request, res: Response, next: NextFunction) => {
-  return res.status(200).json({ status: "OK" });
-};
-
-export const getBalls = (req: Request, res: Response, next: NextFunction) => {
-  return res.status(200).json({ status: "OK" });
-};
-
-export const postPredictions = (req: Request, res: Response, next: NextFunction) => {
-  return res.status(200).json({ status: "OK" });
-};
-
-export const getLeaaderboard = (req: Request, res: Response, next: NextFunction) => {
-  return res.status(200).json({ status: "OK" });
-};  
-
-export const postChat = (req: Request, res: Response, next: NextFunction) => {
-  return res.status(200).json({ status: "OK" });
-};  
-
-export const postQues = (req: Request, res: Response, next: NextFunction) => {
-  return res.status(200).json({ status: "OK" });
-};  
-  
-export const simulateMatch = (req: Request, res: Response, next: NextFunction) => {
-  return res.status(200).json({ status: "OK" });
+export const checkHealth = async (req: Request, res: Response, next: NextFunction) => {
+    try {
+        await prisma.$queryRaw`SELECT 1`;
+        return res.status(200).json({ status: "ok" });
+    } 
+    catch(err) {
+        next(err)
+    }
 };
