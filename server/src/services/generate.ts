@@ -42,7 +42,7 @@ const pickCurrentStrikerAndBowler = (battingTeam: string, bowlingTeam: string, o
 
 export const simulateNextBall = async (matchId: string) => {
     const match = await findMatchById(matchId);
-    if(match){
+    if(!match){
         throw new Error("Match not found")
     }
     if(match.status != "LIVE"){
