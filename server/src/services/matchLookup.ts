@@ -1,9 +1,9 @@
 import prisma from "../config/prisma.ts";
 
-export const findMatchById = async (id: string) => {
+export const findMatchById = async (idOrSlug: string) => {
     return prisma.match.findFirst({
         where: {
-            OR: [{ id: id }]
+            OR: [{ id: idOrSlug }, { slug: idOrSlug }]
         }
     });
 };

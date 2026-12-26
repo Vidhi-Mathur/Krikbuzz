@@ -1,9 +1,7 @@
 import prisma from "../config/prisma.ts";
-import { BLOCKED_TERMS, bowlerCreditedDismissals, LINK_PATTERN, OVERS_PER_INNINGS, RATE_LIMIT_MAX_MESSAGES, RATE_LIMIT_WINDOW_MS } from "../utils/constant.ts";
+import { BLOCKED_TERMS, bowlerCreditedDismissals, LINK_PATTERN, OVERS_PER_INNINGS } from "../utils/constant.ts";
 import type { AskMatchResult, BatterAgg, BowlerAgg } from "../utils/type.ts";
 import { broadcastCommentary } from "./broadcast.ts";
-
-export const chatTimestamps = new Map<string, number[]>();
 
 const lastName = (fullName: string) => {
     const parts = fullName.trim().split(/\s+/);
@@ -166,32 +164,19 @@ export const generateBallCommentary = async({
     });
 };
 
-export const checkChatRateLimit = (userId: string, matchId: string) => {
-    const key = `${userId}:${matchId}`;
-    const now = Date.now();
-    const recent = (chatTimestamps.get(key) ?? []).filter((ts) => now - ts < RATE_LIMIT_WINDOW_MS);
-
-    if(recent.length >= RATE_LIMIT_MAX_MESSAGES){
-        const oldest = recent[0] ?? now;
-        const retryAfterMs = Math.max(1000, RATE_LIMIT_WINDOW_MS - (now - oldest));
-        chatTimestamps.set(key, recent);
-        throw new Error(`Slow down — you can send up to 5 messages every 10 seconds. Try again in ${Math.ceil(retryAfterMs / 1000)}s.`)
-    }
-
-    recent.push(now);
-    chatTimestamps.set(key, recent);
-};
+const createModerationError = (message: string) =>
+    Object.assign(new Error(message), { statusCode: 422, code: "moderation" });
 
 export const moderateChatMessage = async (text: string) => {
     if(LINK_PATTERN.test(text)){
-        throw new Error("Links are not allowed in fan chat. Keep it about the cricket.");
+        throw createModerationError("Links are not allowed in fan chat. Keep it about the cricket.");
     }
 
     const lowered = text.toLowerCase();
     for(const term of BLOCKED_TERMS){
         const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
         if(new RegExp(`\\b${escaped}\\b`, "i").test(lowered)){
-            throw new Error("That message was blocked by moderation. Keep the chat respectful.");
+            throw createModerationError("That message was blocked by moderation. Keep the chat respectful.");
         }
     }
 
@@ -202,7 +187,7 @@ export const moderateChatMessage = async (text: string) => {
     );
 
     if(llmVerdict && llmVerdict.toUpperCase().startsWith("BLOCK")){
-        throw new Error("That message was blocked by moderation. Keep the chat respectful.");
+        throw createModerationError("That message was blocked by moderation. Keep the chat respectful.");
     }
 };
 

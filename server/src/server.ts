@@ -18,10 +18,13 @@ app.use(express.urlencoded({extended: true, limit: '50mb'}))
 
 app.use('/api', apiRoutes)
 
-app.use((err: Error & { statusCode?: number }, req: Request, res: Response, next: NextFunction) => {
-    const code = err.statusCode || 500; 
-    const message = err.message || 'Internal Server Error'; 
-    return res.status(code).json({ message: message });
+app.use((err: Error & { statusCode?: number; code?: string }, req: Request, res: Response, next: NextFunction) => {
+    const code = err.statusCode || 500;
+    const message = err.message || 'Internal Server Error';
+    return res.status(code).json({
+        message,
+        ...(err.code ? { code: err.code } : {}),
+    });
 });
 
 const PORT = process.env.PORT || 5000;

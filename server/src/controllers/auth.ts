@@ -3,6 +3,7 @@ import jwt from "jsonwebtoken"
 import { compare, hash } from "bcryptjs"
 import type { Request, Response, NextFunction } from "express"
 import prisma from "../config/prisma.ts"
+import type { LoginInput, SignupInput } from "../schemas/auth.ts"
 
 const generateToken = (userId: string, role: string) => {
     const secret = process.env.ACCESS_SECRET_KEY
@@ -14,11 +15,7 @@ const generateToken = (userId: string, role: string) => {
 
 export const signup = async(req: Request, res: Response, next: NextFunction) => {
     try {
-        const { name, email, password } = req.body
-        //Basic validation, TODO: Zod validation
-        if(!name || !email || !password){
-            return res.status(400).json({ message: "Name, email and password are required" })
-        }
+        const { name, email, password } = req.body as SignupInput
         const existingUser = await prisma.user.findUnique({ 
             where: { 
                 email
@@ -35,7 +32,6 @@ export const signup = async(req: Request, res: Response, next: NextFunction) => 
                 password: hashedPassword
             }
         })
-        //Generating token, divide as access and refresh if time TODO
         let token = generateToken(newUser.id, newUser.role)
         return res.status(201).json({ token, user: {
                 id: newUser.id,
@@ -52,10 +48,7 @@ export const signup = async(req: Request, res: Response, next: NextFunction) => 
 
 export const login = async(req: Request, res: Response, next: NextFunction) => {
     try {
-        const {email, password} = req.body
-        if(!email || !password){
-            return res.status(400).json({ message: "Email and password are required" })
-        }
+        const { email, password } = req.body as LoginInput
         let existingUser = await prisma.user.findUnique({ 
             where: { 
                 email
@@ -76,6 +69,31 @@ export const login = async(req: Request, res: Response, next: NextFunction) => {
                 role: existingUser.role
             }
         })
+    }
+    catch(err){
+        next(err)
+    }
+}
+
+export const me = async(req: Request, res: Response, next: NextFunction) => {
+    try {
+        const userId = req.user?.id
+        if(!userId){
+            return res.status(401).json({ message: 'Unauthorized' })
+        }
+        const user = await prisma.user.findUnique({
+            where: { id: userId },
+            select: {
+                id: true,
+                name: true,
+                email: true,
+                role: true
+            }
+        })
+        if(!user){
+            return res.status(401).json({ message: 'User not found' })
+        }
+        return res.status(200).json({ user })
     }
     catch(err){
         next(err)

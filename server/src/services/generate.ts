@@ -264,7 +264,7 @@ export const simulateNextBall = async (matchId: string) => {
     if(!result.loopedDemo){
         void generateBallCommentary({
             ...result,
-            matchId
+            matchId: match.id
         }).catch((err) => {
             console.error("Commentary generation failed:", err);
         });
