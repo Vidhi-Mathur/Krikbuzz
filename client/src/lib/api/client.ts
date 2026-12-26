@@ -1,16 +1,39 @@
 import { normalizeBall, normalizeChatMessage, normalizeLeaderboard, normalizeMatch, normalizePrediction, withScoreAfter } from './adapters'
 import { API_BASE_URL } from './config'
 import { ApiError } from './errors'
+import { askQuestionSchema, chatMessageSchema, predictionSchema } from '../validation'
 import type { AskAnswer, AuthResponse, BackendBallDto, BackendChatDto, BackendMatchDto, BackendPredictionDto, BallEvent, ChatMessage, LeaderboardResponse, Match, Prediction, PredictionInput } from './types'
+
+const AUTH_TOKEN_STORAGE_KEY = 'krikbuzz.auth.token'
 
 let authToken: string | null = null
 
 export function setAuthToken(token: string | null){
     authToken = token
+    if(typeof window === 'undefined') return
+    try {
+        if(token){
+            window.localStorage.setItem(AUTH_TOKEN_STORAGE_KEY, token)
+        }
+        else {
+            window.localStorage.removeItem(AUTH_TOKEN_STORAGE_KEY)
+        }
+    }
+    catch {
+        // Ignore storage errors (e.g. private browsing restrictions)
+    }
 }
 
 export function getAuthToken(): string | null {
-    return authToken
+    if(authToken) return authToken
+    if(typeof window === 'undefined') return null
+    try {
+        authToken = window.localStorage.getItem(AUTH_TOKEN_STORAGE_KEY)
+        return authToken
+    }
+    catch {
+        return null
+    }
 }
 
 async function safeJson(response: Response): Promise<unknown> {
@@ -36,10 +59,11 @@ function defaultStatusMessage(status: number): string {
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     let response: Response
+    const token = getAuthToken()
     const headers: Record<string, string> = {
         Accept: 'application/json',
         ...(init.body? { 'Content-Type': 'application/json' }: {}),
-        ...(authToken? { Authorization: `Bearer ${authToken}` }: {}),
+        ...(token? { Authorization: `Bearer ${token}` }: {}),
         ...((init.headers as Record<string, string> | undefined)?? {}),
     }
     try {
@@ -148,7 +172,24 @@ export const api = {
             return result
         },
         async restore(): Promise<AuthResponse | null> {
-            return null
+            const token = getAuthToken()
+            if(!token) return null
+            setAuthToken(token)
+            try {
+                const payload = await request('/api/auth/me')
+                const data = unwrap(payload) as Partial<AuthResponse>
+                if(!data.user){
+                    setAuthToken(null)
+                    return null
+                }
+                return { user: data.user, token }
+            }
+            catch(err){
+                if(err instanceof ApiError && (err.status === 401 || err.status === 403 || err.status === 404)){
+                    setAuthToken(null)
+                }
+                return null
+            }
         }
     },
     matches: {
@@ -165,7 +206,7 @@ export const api = {
     },
     predictions: {
         async list(matchId: string): Promise<Prediction[]> {
-            if(!authToken) return []
+            if(!getAuthToken()) return []
             const payload = unwrap(await request(`${matchPath(matchId)}/predictions`)) as {
               predictions?: BackendPredictionDto[]
             }
@@ -173,7 +214,11 @@ export const api = {
             return list.map(normalizePrediction)
         },
         async submit(matchId: string, input: PredictionInput): Promise<Prediction> {
-            const payload = unwrap(await request(`${matchPath(matchId)}/predictions`, { method: 'POST', body: JSON.stringify(input) })) as Partial<BackendPredictionDto> & { prediction?: BackendPredictionDto }
+            const parsed = predictionSchema.safeParse(input)
+            if(!parsed.success){
+                throw new ApiError(400, parsed.error.issues[0]?.message ?? 'Invalid prediction.', { code: 'validation_error' })
+            }
+            const payload = unwrap(await request(`${matchPath(matchId)}/predictions`, { method: 'POST', body: JSON.stringify(parsed.data) })) as Partial<BackendPredictionDto> & { prediction?: BackendPredictionDto }
             const raw = payload.prediction?? (payload as BackendPredictionDto)
             if(!raw?.id){
                 throw new ApiError(500, 'The prediction response was incomplete.', { code: 'bad_response' })
@@ -193,8 +238,12 @@ export const api = {
         return list.map((msg) => normalizeChatMessage(msg, matchId))
         }, 
         async send(matchId: string, body: string): Promise<ChatMessage> {
+            const parsed = chatMessageSchema.safeParse({ text: body })
+            if(!parsed.success){
+                throw new ApiError(400, parsed.error.issues[0]?.message ?? 'Invalid message.', { code: 'validation_error' })
+            }
             const payload = unwrap(
-            await request(`${matchPath(matchId)}/chat`, { method: 'POST', body: JSON.stringify({ text: body })})) as { message?: BackendChatDto } | BackendChatDto | null
+            await request(`${matchPath(matchId)}/chat`, { method: 'POST', body: JSON.stringify(parsed.data)})) as { message?: BackendChatDto } | BackendChatDto | null
             const raw = payload && typeof payload === 'object' && 'message' in payload && payload.message? payload.message: (payload as BackendChatDto | null)
             if(!raw || typeof raw.id !== 'string'){
                 throw new ApiError(500, 'The chat response was incomplete.', { code: 'bad_response' })
@@ -204,7 +253,11 @@ export const api = {
     },
     ask: {
         async ask(matchId: string, question: string): Promise<AskAnswer> {
-            return normalizeAskPayload(await request(`${matchPath(matchId)}/ask`, { method: 'POST', body: JSON.stringify({ question })}))
+            const parsed = askQuestionSchema.safeParse({ question })
+            if(!parsed.success){
+                throw new ApiError(400, parsed.error.issues[0]?.message ?? 'Invalid question.', { code: 'validation_error' })
+            }
+            return normalizeAskPayload(await request(`${matchPath(matchId)}/ask`, { method: 'POST', body: JSON.stringify(parsed.data)}))
         },
     },
 }

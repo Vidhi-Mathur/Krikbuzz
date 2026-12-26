@@ -1,6 +1,6 @@
 'use client'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowDown, CircleSlash, ListOrdered } from 'lucide-react'
+import { ArrowUp, CircleSlash, ListOrdered } from 'lucide-react'
 import { errorMessage } from '@/lib/api/errors'
 import type { BallEvent, InningsSummary, OutcomeFilter, OverGroup } from '@/lib/api/types'
 import { useMatchRoom } from '@/hooks/use-match-room'
@@ -52,30 +52,35 @@ export function TimelineTab(){
     }, [balls, resolvedInnings, outcomeFilter])
 
     const groups = useMemo<OverGroup[]>(() => {
-        const byOver = new Map<number, BallEvent[]>()
+        const byOver = new Map<string, BallEvent[]>()
         const lastOverByInnings = new Map<string, number>()
         for(const ball of balls){
             lastOverByInnings.set(ball.inningsId, Math.max(lastOverByInnings.get(ball.inningsId) ?? 0, ball.over))
         }
         for(const ball of filteredBalls){
-            const list = byOver.get(ball.over)
+            const key = `${ball.inningsId}:${ball.over}`
+            const list = byOver.get(key)
             if(list) list.push(ball)
-            else byOver.set(ball.over, [ball])
+            else byOver.set(key, [ball])
         }
-        return Array.from(byOver.entries()).sort((a, b) => a[0] - b[0]).map(([over, overBalls]) => {
-            const sample = overBalls[0]
-            const fullOver = balls.filter((ball) => ball.inningsId === sample.inningsId && ball.over === over)
-            const legal = fullOver.filter((ball) => ball.isLegal).length
-            const inningsSummary = match?.innings.find((innings) => innings.id === sample.inningsId)
-            const isFinalOverOfCompletedInnings = inningsSummary?.status === 'completed' && lastOverByInnings.get(sample.inningsId) === over
-            return { 
-                over,
-                runs: fullOver.reduce((sum, ball) => sum + ball.runs, 0),
-                wickets: fullOver.filter((ball) => ball.isWicket).length,
-                complete: legal >= 6 || isFinalOverOfCompletedInnings,
-                balls: overBalls,
-            }
-        })
+        return Array.from(byOver.values())
+            .map((overBalls) => {
+                const orderedBalls = [...overBalls].sort((a, b) => b.seq - a.seq)
+                const sample = orderedBalls[0]
+                const over = sample.over
+                const fullOver = balls.filter((ball) => ball.inningsId === sample.inningsId && ball.over === over)
+                const legal = fullOver.filter((ball) => ball.isLegal).length
+                const inningsSummary = match?.innings.find((innings) => innings.id === sample.inningsId)
+                const isFinalOverOfCompletedInnings = inningsSummary?.status === 'completed' && lastOverByInnings.get(sample.inningsId) === over
+                return {
+                    over,
+                    runs: fullOver.reduce((sum, ball) => sum + ball.runs, 0),
+                    wickets: fullOver.filter((ball) => ball.isWicket).length,
+                    complete: legal >= 6 || isFinalOverOfCompletedInnings,
+                    balls: orderedBalls,
+                }
+            })
+            .sort((a, b) => (b.balls[0]?.seq ?? 0) - (a.balls[0]?.seq ?? 0))
     }, [filteredBalls, balls, match])
 
     const latestSeq = filteredBalls[filteredBalls.length - 1]?.seq ?? null
@@ -102,14 +107,14 @@ export function TimelineTab(){
                     The delivery log
                 </h2>
                 <p className="mt-1.5 max-w-xl text-sm text-muted">
-                    Every delivery in chronological order. Boundaries, wickets and extras are colour-coded.
+                    Latest deliveries first, over by over. Boundaries, wickets and extras are colour-coded.
                 </p>
             </div>
             <div className="flex flex-wrap items-center gap-3">
                 {match.status === 'live'? <FeedStatusChip status={feedStatus} />: null}
                 {newCount > 0? (
                     <Button variant="outline" size="sm" onClick={jumpToLatest}>
-                    <ArrowDown className="size-3.5" aria-hidden="true" />
+                    <ArrowUp className="size-3.5" aria-hidden="true" />
                         Latest · {newCount} new
                     </Button>
                 ): null}
@@ -168,7 +173,7 @@ export function TimelineTab(){
             ): (
             <div className="space-y-5">
                 {groups.map((group) => (
-                    <section key={`${resolvedInnings}-${group.over}`} aria-label={`Over ${group.over}`}>
+                    <section key={`${group.balls[0]?.inningsId ?? resolvedInnings}-${group.over}`} aria-label={`Over ${group.over}`}>
                         <div className="flex items-center gap-3 pb-2">
                             <h3 className="font-display text-xs font-bold tracking-[0.16em] text-muted uppercase">
                                 Over {group.over}

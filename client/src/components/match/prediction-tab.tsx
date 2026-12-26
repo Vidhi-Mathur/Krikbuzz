@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { Check, CircleAlert, CircleCheck, Lock, Target, Trophy } from 'lucide-react'
 import { api } from '@/lib/api/client'
 import { errorMessage } from '@/lib/api/errors'
+import { validatePrediction } from '@/lib/validation'
 import type { Prediction, PredictionBucket } from '@/lib/api/types'
 import { formatPoints } from '@/lib/format'
 import { PREDICTION_BUCKETS, bucketForRuns, bucketLabel, currentInnings, openPredictionOver } from '@/lib/match'
@@ -268,14 +269,20 @@ const handleOptionKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>, inde
 const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     if(!predictionOver || !selected || submitting) return
+    const input = {
+        innings: predictionOver.innings.number,
+        over: predictionOver.overNumber,
+        bucket: selected,
+    }
+    const validationError = validatePrediction(input)
+    if(validationError){
+        setFeedback({ tone: 'error', message: validationError })
+        return
+    }
     setSubmitting(true)
     setFeedback(null)
     try {
-        const prediction = await api.predictions.submit(match.id, {
-            innings: predictionOver.innings.number,
-            over: predictionOver.overNumber,
-            bucket: selected,
-        })
+        const prediction = await api.predictions.submit(match.id, input)
         registerPrediction(prediction)
         setSelected(null)
         setFeedback({

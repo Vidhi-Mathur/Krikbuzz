@@ -3,6 +3,7 @@ import { useCallback, useRef, useState } from 'react'
 import useSWR from 'swr'
 import { api } from '@/lib/api/client'
 import { errorMessage } from '@/lib/api/errors'
+import { validateAskQuestion } from '@/lib/validation'
 import type { AskMessage, ChatMessage } from '@/lib/api/types'
 import { useAuth } from './use-auth'
 
@@ -91,8 +92,13 @@ export function useAskMatch(matchId: string) {
 
     const ask = useCallback(
         async(raw: string) => {
+            if(inFlight.current) return
+            const validationError = validateAskQuestion(raw)
+            if(validationError){
+                setError(validationError)
+                return
+            }
             const question = raw.trim()
-            if(!question || inFlight.current) return
             setLastQuestion(question)
             setError(null)
             setMessages((current) => [

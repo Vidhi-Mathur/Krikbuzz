@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { CircleAlert, MessagesSquare, Send, ShieldCheck } from 'lucide-react'
 import { api } from '@/lib/api/client'
 import { isApiError } from '@/lib/api/errors'
+import { validateChatMessage } from '@/lib/validation'
 import type { ChatMessage, Feedback } from '@/lib/api/types'
 import { formatClock, initials } from '@/lib/format'
 import { useAuth } from '@/hooks/use-auth'
@@ -82,6 +83,11 @@ export function ChatTab(){
 
     const sendMessage = async () => {
         if(!canSend) return
+        const validationError = validateChatMessage(draft)
+        if(validationError){
+            setFeedback({ tone: 'error', message: validationError })
+            return
+        }
         setSending(true)
         setFeedback(null)
         try {

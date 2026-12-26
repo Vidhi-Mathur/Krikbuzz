@@ -1,4 +1,5 @@
-import { MATCH_TABS, MatchTab } from "@/lib/api/types"
+import { MatchTab } from "@/lib/api/types"
+import { MATCH_TABS } from "@/lib/constant"
 
 export function parseMatchTab(value: string | string[] | null | undefined): MatchTab {
     const raw = Array.isArray(value) ? value[0] : value
