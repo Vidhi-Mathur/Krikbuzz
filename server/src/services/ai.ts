@@ -1,3 +1,4 @@
+import { response } from "express";
 import prisma from "../config/prisma.ts";
 import { BLOCKED_TERMS, bowlerCreditedDismissals, LINK_PATTERN, OVERS_PER_INNINGS } from "../utils/constant.ts";
 import type { AskMatchResult, BatterAgg, BowlerAgg } from "../utils/type.ts";
@@ -17,7 +18,7 @@ const callLlmText = async(systemPrompt: string, userPrompt: string, timeoutMs = 
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
         const response = await fetch(
-            `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${encodeURIComponent(`${process.env.GEMINI_API_KEY}`)}`, {
+            `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent?key=${encodeURIComponent(`${process.env.GEMINI_API_KEY}`)}`, {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 signal: controller.signal,
@@ -60,7 +61,7 @@ export const buildDeterministicBallCommentary = (ball: {
 
     if(ball.isWicket){
         const how = ball.wicketType ? ball.wicketType.toLowerCase() : "out";
-        return `WICKET! ${bowlerShort} strikes — ${batterShort} is ${how}!`;
+        return `WICKET! ${bowlerShort} strikes - ${batterShort} is ${how}!`;
     }
     if(ball.extraType === "WIDE"){
         return `${bowlerShort} strays down the leg side, called wide (${ball.totalRuns} run).`;
@@ -75,7 +76,7 @@ export const buildDeterministicBallCommentary = (ball: {
         return `FOUR! ${batterShort} times ${bowlerShort} cleanly into the gap.`;
     }
     if(ball.totalRuns === 0){
-        return `${bowlerShort} to ${batterShort}, dot ball — solidly defended.`;
+        return `${bowlerShort} to ${batterShort}, dot ball - solidly defended.`;
     }
     return `${bowlerShort} to ${batterShort}, ${ball.totalRuns} run${ball.totalRuns === 1 ? "" : "s"} taken.`;
 };
@@ -375,7 +376,7 @@ export const askMatchQuestion = async(matchId: string, rawQuestion: string): Pro
             return refuse("The match is marked completed, but complete innings scores are not stored to determine a margin.");
         }
         return refuse(
-            "I can't predict the outcome from stored match data — the match is still live.",
+            "I can't predict the outcome from stored match data - the match is still live.",
             "Forecasts are not part of the persisted match facts."
         );
     }
@@ -489,6 +490,6 @@ export const askMatchQuestion = async(matchId: string, rawQuestion: string): Pro
     }
 
     return refuse(
-        "I can only answer questions supported by the stored match data — try asking about the score, run rate, top scorer, bowling figures, extras, or the latest over."
+        "I can only answer questions supported by the stored match data - try asking about the score, run rate, top scorer, bowling figures, extras, or the latest over."
     );
 };
