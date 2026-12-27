@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { ArrowUp, CircleSlash, ListOrdered } from 'lucide-react'
 import { errorMessage } from '@/lib/api/errors'
 import type { BallEvent, InningsSummary, OutcomeFilter, OverGroup } from '@/lib/api/types'
@@ -17,10 +17,13 @@ const pillClass = (active: boolean) => cn('h-8 rounded-full border px-3 text-xs 
 const isExtra = (ball: BallEvent) => ball.outcome === 'wide' || ball.outcome === 'noball' || ball.outcome === 'bye' || ball.outcome === 'legbye'
 
 export function TimelineTab(){
-    const { match, balls, isBallsLoading, ballsError, feedStatus, refresh } = useMatchRoom()
+    const { match, balls, isBallsLoading, ballsError, initialBallSeq, feedStatus, refresh } = useMatchRoom()
     const [inningsFilter, setInningsFilter] = useState<string | null>(null)
     const [outcomeFilter, setOutcomeFilter] = useState<OutcomeFilter>('all')
-    const [newThresholdSeq, setNewThresholdSeq] = useState<number | null>(null)
+    const [mountSeq] = useState<number | null>(() =>
+        !isBallsLoading && balls.length > 0 ? balls.reduce((max, ball) => Math.max(max, ball.seq), 0) : null,
+    )
+    const newThresholdSeq = mountSeq ?? initialBallSeq
     const latestRef = useRef<HTMLLIElement>(null)
 
     const inningsOptions = useMemo<InningsSummary[]>(() => {
@@ -35,12 +38,6 @@ export function TimelineTab(){
 
     const latestInningsId = inningsOptions[inningsOptions.length - 1]?.id ?? null
     const resolvedInnings = inningsFilter === 'all'? 'all': (inningsFilter ?? latestInningsId)
-
-    // Deliveries that arrive after the first load are flagged as new and animate in once.
-    useEffect(() => {
-        if(newThresholdSeq !== null || isBallsLoading || balls.length === 0) return
-        setNewThresholdSeq(balls.reduce((max, ball) => Math.max(max, ball.seq), 0))
-    }, [balls, isBallsLoading, newThresholdSeq])
 
     const filteredBalls = useMemo(() => {
         return balls.filter((ball) => {

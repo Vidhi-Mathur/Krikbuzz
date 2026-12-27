@@ -1,5 +1,5 @@
 import { OVERS_LIMIT, TEAM_CODES, TEAM_COLORS } from '../constant'
-import type { BackendBallDto, BackendChatDto, BackendLeaderboardEntryDto, BackendMatchDto, BackendPredictionDto, BallEvent, BatterLine, BowlingLine, ChatMessage, InningsSummary, LeaderboardEntry, LeaderboardResponse, Match, MatchStatus, OutcomeKind, Prediction, PredictionBucket, PredictionStatus, Team } from './types'
+import type { BackendBallDto, BackendChatDto, BackendLeaderboardEntryDto, BackendMatchDto, BackendPredictionDto, BallEvent, BallsState, BatterLine, BowlingLine, ChatMessage, InningsSummary, LeaderboardEntry, LeaderboardResponse, Match, MatchStatus, OutcomeKind, Prediction, PredictionBucket, PredictionStatus, Team } from './types'
 
 const round2 = (value: number) => Math.round(value * 100) / 100
 
@@ -33,6 +33,44 @@ function normalizeMatchStatus(status: string): MatchStatus {
     if(upper === 'LIVE') return 'live'
     if(upper === 'COMPLETED') return 'completed'
     return 'upcoming'
+}
+
+function buildMatchStatusAndResult(status: MatchStatus, teams: [Team, Team], innings: InningsSummary[]): { statusText: string; resultText: string | null } {
+    const latestInnings = innings[innings.length - 1] ?? null
+    const firstInnings = innings[0] ?? null
+    let statusText = 'Match yet to begin'
+    let resultText: string | null = null
+
+    if(status === 'live' && latestInnings){
+        const batting = teams.find((t) => t.id === latestInnings.battingTeamId)
+        if(latestInnings.runsNeeded !== null && latestInnings.ballsRemaining !== null){
+            statusText = `${batting?.name?? teams[1].name} need ${latestInnings.runsNeeded} from ${latestInnings.ballsRemaining} balls`
+        } 
+        else {
+            statusText = `${batting?.name?? teams[0].name} ${latestInnings.runs}/${latestInnings.wickets} (${latestInnings.oversLabel} ov)`
+        }
+    }
+    else if(status === 'completed'){
+        if(firstInnings && innings.length === 2 && latestInnings && latestInnings.target !== null){
+            const chasing = teams.find((t) => t.id === latestInnings.battingTeamId)
+            const defending = teams.find((t) => t.id === firstInnings.battingTeamId)
+            if(latestInnings.runs >= latestInnings.target){
+                const wicketsLeft = Math.max(10 - latestInnings.wickets, 0)
+                resultText = `${chasing?.name?? 'Chasing side'} won by ${wicketsLeft} wicket${wicketsLeft === 1? '': 's'}`
+            } 
+            else if(latestInnings.runs === latestInnings.target - 1){
+                resultText = 'Match tied'
+            } 
+            else {
+                resultText = `${defending?.name?? 'Defending side'} won by ${latestInnings.target - 1 - latestInnings.runs} runs`
+            }
+        } 
+        else {
+            resultText = 'Match completed'
+        }
+        statusText = resultText
+    }
+    return { statusText, resultText }
 }
 
 export function normalizeMatch(raw: BackendMatchDto): Match {
@@ -76,41 +114,7 @@ export function normalizeMatch(raw: BackendMatchDto): Match {
         }
     })
 
-    const latestInnings = innings[innings.length - 1]?? null
-    const firstInnings = innings[0]?? null
-
-    let statusText = 'Match yet to begin'
-    let resultText: string | null = null
-
-    if(status === 'live' && latestInnings){
-        const batting = teams.find((t) => t.id === latestInnings.battingTeamId)
-        if(latestInnings.runsNeeded !== null && latestInnings.ballsRemaining !== null){
-            statusText = `${batting?.name?? raw.team2} need ${latestInnings.runsNeeded} from ${latestInnings.ballsRemaining} balls`
-        } 
-        else {
-            statusText = `${batting?.name?? raw.team1} ${latestInnings.runs}/${latestInnings.wickets} (${latestInnings.oversLabel} ov)`
-        }
-    }
-    else if(status === 'completed'){
-        if(firstInnings && innings.length === 2 && latestInnings && latestInnings.target !== null){
-            const chasing = teams.find((t) => t.id === latestInnings.battingTeamId)
-            const defending = teams.find((t) => t.id === firstInnings.battingTeamId)
-            if(latestInnings.runs >= latestInnings.target){
-                const wicketsLeft = Math.max(10 - latestInnings.wickets, 0)
-                resultText = `${chasing?.name?? 'Chasing side'} won by ${wicketsLeft} wicket${wicketsLeft === 1? '': 's'}`
-            } 
-            else if(latestInnings.runs === latestInnings.target - 1){
-                resultText = 'Match tied'
-            } 
-            else {
-                resultText = `${defending?.name?? 'Defending side'} won by ${latestInnings.target - 1 - latestInnings.runs} runs`
-            }
-        } 
-        else {
-            resultText = 'Match completed'
-        }
-        statusText = resultText
-    }
+    const { statusText, resultText } = buildMatchStatusAndResult(status, teams, innings)
     return {
         id: raw.id,
         slug: raw.slug,
@@ -251,20 +255,37 @@ export function withScoreAfter(balls: BallEvent[]): BallEvent[] {
     })
 }
 
-/* Enriches innings summaries with live batter/bowler stats derived from persisted balls. */
+export function mergeBalls(current: BallsState | undefined, incoming: BallEvent[]): BallsState {
+    const bySeq = new Map<number, BallEvent>()
+    for(const ball of current?.balls ?? []) bySeq.set(ball.seq, ball)
+    for(const ball of incoming) bySeq.set(ball.seq, ball)
+    const balls = withScoreAfter(Array.from(bySeq.values()))
+    return {
+        balls,
+        lastSeq: balls.reduce((max, ball) => Math.max(max, ball.seq), 0),
+    }
+}
+
+/* Enriches innings summaries with live batter/bowler stats and synced totals derived from persisted balls. */
 export function enrichMatchWithBalls(match: Match, balls: BallEvent[]): Match {
     if(match.innings.length === 0 || balls.length === 0) return match
 
-    const enrichedInnings = match.innings.map((inn) => {
+    const firstPassInnings = match.innings.map((inn) => {
         const innBalls = balls.filter((b) => b.inningsId === inn.id).sort((a, b) => a.seq - b.seq)
         if(innBalls.length === 0) return inn
 
         const batters = new Map<string, BatterLine>()
         const bowlers = new Map<string, BowlingLine>()
+        let runs = 0
+        let wickets = 0
+        let legalBalls = 0
         let extrasTotal = 0
         let lastWicket: string | null = null
 
         for(const b of innBalls){
+            runs += b.runs
+            if(b.isWicket) wickets += 1
+            if(b.isLegal) legalBalls += 1
             extrasTotal += b.extraRuns
             const batter = batters.get(b.batter)?? {
                 id: slugify(b.batter),
@@ -325,17 +346,46 @@ export function enrichMatchWithBalls(match: Match, balls: BallEvent[]): Match {
         const currentBowlerRaw = bowlers.get(latestBall.bowler)?? null
         const currentBowler = currentBowlerRaw? { ...currentBowlerRaw, bowling: inn.status === 'live' }: null
 
+        const syncedRuns = Math.max(inn.runs, runs)
+        const syncedWickets = Math.max(inn.wickets, wickets)
+        const syncedLegalBalls = Math.max(inn.legalBalls, legalBalls)
+
         return {
             ...inn,
+            runs: syncedRuns,
+            wickets: syncedWickets,
+            legalBalls: syncedLegalBalls,
+            oversLabel: formatOvers(syncedLegalBalls),
+            runRate: syncedLegalBalls > 0? round2(syncedRuns / (syncedLegalBalls / 6)): 0,
             extrasTotal,
             atCrease: activeBatters,
             bowler: currentBowler,
             lastWicket,
         }
-    })    
+    })
+
+    const firstInn = firstPassInnings.find((inn) => inn.number === 1)
+    const enrichedInnings = firstPassInnings.map((inn) => {
+        if(inn.number !== 2 || !firstInn) return inn
+        const target = firstInn.runs + 1
+        const runsNeeded = Math.max(target - inn.runs, 0)
+        const ballsRemaining = Math.max(inn.oversLimit * 6 - inn.legalBalls, 0)
+        const requiredRunRate = inn.status === 'live' && ballsRemaining > 0? round2(runsNeeded / (ballsRemaining / 6)): null
+        return {
+            ...inn,
+            target,
+            runsNeeded,
+            ballsRemaining,
+            requiredRunRate,
+        }
+    })
+
+    const { statusText, resultText } = buildMatchStatusAndResult(match.status, match.teams, enrichedInnings)
 
     return {
         ...match,
+        statusText,
+        resultText,
         innings: enrichedInnings,
     }
 }

@@ -55,6 +55,9 @@ export function LoginForm({ nextPath }: { nextPath: string }){
       setFormError(null)
       try {
         await login({ email: values.email.trim(), password: values.password })
+        setValues({ email: '', password: '' })
+        setErrors({})
+        setFormError(null)
         router.replace(nextPath)
       } 
       catch(error){
@@ -70,8 +73,10 @@ export function LoginForm({ nextPath }: { nextPath: string }){
         {
           setFormError('Something went wrong while signing in. Please try again.')
         }
+      }
+      finally {
         setSubmitting(false)
-        }
+      }
     }
 
     return (

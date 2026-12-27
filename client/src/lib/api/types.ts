@@ -310,6 +310,7 @@ export interface MatchRoomContextValue {
   balls: BallEvent[]
   ballsError: unknown
   isBallsLoading: boolean
+  initialBallSeq: number | null
   feedStatus: FeedStatus
   predictions: Prediction[]
   registerPrediction: (prediction: Prediction) => void

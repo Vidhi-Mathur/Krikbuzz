@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import Link from 'next/link'
 import { Check, CircleAlert, CircleCheck, Lock, Target, Trophy } from 'lucide-react'
 import { api } from '@/lib/api/client'
@@ -78,19 +78,20 @@ function ClosedPanel({ title, description, children }: { title: string, descript
 export function PredictionTab(){
     const { match, balls, predictions, registerPrediction } = useMatchRoom()
     const { user, status: authStatus } = useAuth()
-    const [selected, setSelected] = useState<PredictionBucket | null>(null)
+    const [selectionState, setSelectionState] = useState<{ key: string; value: PredictionBucket } | null>(null)
     const [submitting, setSubmitting] = useState(false)
-    const [feedback, setFeedback] = useState<{ tone: 'success' | 'error'; message: string } | null>(null)
+    const [feedbackState, setFeedbackState] = useState<{ key: string; tone: 'success' | 'error'; message: string } | null>(null)
     const [rulesOpen, setRulesOpen] = useState(false)
     const optionRefs = useRef<Array<HTMLButtonElement | null>>([])
 
     const predictionOver = openPredictionOver(match)
     const overKey = predictionOver? `${predictionOver.innings.id}-${predictionOver.overNumber}`: 'none'
-
-    useEffect(() => {
-        setSelected(null)
-        setFeedback(null)
-    }, [overKey])
+    const selected = selectionState?.key === overKey ? selectionState.value : null
+    const feedback = feedbackState?.key === overKey ? feedbackState : null
+    const setSelected = (value: PredictionBucket | null) =>
+        setSelectionState(value ? { key: overKey, value } : null)
+    const setFeedback = (value: { tone: 'success' | 'error'; message: string } | null) =>
+        setFeedbackState(value ? { key: overKey, ...value } : null)
 
     if(!match) return null
 

@@ -59,6 +59,9 @@ export function SignupForm({ nextPath }: { nextPath: string }){
         setFormError(null)
         try {
             await signup({ name: values.name.trim(), email: values.email.trim(), password: values.password })
+            setValues({ name: '', email: '', password: '' })
+            setErrors({})
+            setFormError(null)
             router.replace(nextPath)
         } 
         catch (error){
@@ -74,6 +77,8 @@ export function SignupForm({ nextPath }: { nextPath: string }){
             else {
                 setFormError('Something went wrong while creating your account. Please try again.')
             }
+        }
+        finally {
             setSubmitting(false)
         }
     }

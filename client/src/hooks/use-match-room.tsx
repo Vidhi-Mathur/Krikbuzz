@@ -1,24 +1,13 @@
 'use client'
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import useSWR, { useSWRConfig } from 'swr'
-import { enrichMatchWithBalls, withScoreAfter } from '@/lib/api/adapters'
+import { enrichMatchWithBalls, mergeBalls } from '@/lib/api/adapters'
 import { api } from '@/lib/api/client'
 import { openMatchSocket } from '@/lib/api/socket'
-import type { BallEvent, BallsState, ChatMessage, FeedStatus, MatchRoomContextValue, Prediction } from '@/lib/api/types'
+import type { BallsState, ChatMessage, FeedStatus, MatchRoomContextValue, Prediction } from '@/lib/api/types'
 import { useAuth } from './use-auth'
 import {useMatches } from './use-matches'
 import { MATCHES_KEY } from '@/lib/constant'
-
-function mergeBalls(current: BallsState | undefined, incoming: BallEvent[]): BallsState {
-    const bySeq = new Map<number, BallEvent>()
-    for(const ball of current?.balls ?? []) bySeq.set(ball.seq, ball)
-    for(const ball of incoming) bySeq.set(ball.seq, ball)
-    const balls = withScoreAfter(Array.from(bySeq.values()))
-    return { 
-        balls, 
-        lastSeq: balls.reduce((max, ball) => Math.max(max, ball.seq), 0) 
-    }
-}   
 
 const MatchRoomContext = createContext<MatchRoomContextValue | null>(null)
 
@@ -31,10 +20,14 @@ export function MatchRoomProvider({ matchId, children }: { matchId: string; chil
     const rawMatch = useMemo(() => matches.find((candidate) => candidate.id === matchId || candidate.slug === matchId) ?? null, [matches, matchId])
     const canonicalId = rawMatch?.id ?? matchId
 
+    const [initialBallSeq, setInitialBallSeq] = useState<number | null>(null)
     const { data: ballsData, error: ballsError, isLoading: isBallsLoading, mutate: mutateBalls } = useSWR<BallsState>(['balls', canonicalId], 
     () => api.balls.list(canonicalId, 0), {
         revalidateOnFocus: false,
         keepPreviousData: true,
+        onSuccess: (data) => {
+            setInitialBallSeq((prev) => prev ?? (data.balls.length > 0 ? data.lastSeq : null))
+        },
     })
 
     const { data: serverPredictions, mutate: mutatePredictions } = useSWR<Prediction[]>(user ? ['predictions', canonicalId, user.id] : null,
@@ -42,7 +35,10 @@ export function MatchRoomProvider({ matchId, children }: { matchId: string; chil
     { revalidateOnFocus: false })
 
     const ballsDataRef = useRef(ballsData)
-    ballsDataRef.current = ballsData
+
+    useEffect(() => {
+        ballsDataRef.current = ballsData
+    }, [ballsData])
 
     const [feedStatus, setFeedStatus] = useState<FeedStatus>('idle')
 
@@ -58,10 +54,7 @@ export function MatchRoomProvider({ matchId, children }: { matchId: string; chil
     const matchIsLive = rawMatch?.status === 'live'
 
     useEffect(() => {
-    if(!matchIsLive){
-        setFeedStatus('idle')
-        return
-    }
+    if(!matchIsLive) return
 
     const since = ballsDataRef.current?.lastSeq ?? 0
     const socket = openMatchSocket(canonicalId, since, {
@@ -130,7 +123,9 @@ export function MatchRoomProvider({ matchId, children }: { matchId: string; chil
     const match = useMemo(() => (rawMatch ? enrichMatchWithBalls(rawMatch, balls) : null), [rawMatch, balls])
     const notFound = !isMatchLoading && !matchesError && matches.length > 0 && !rawMatch
 
-    const value = useMemo<MatchRoomContextValue>(() => ({ matchId: canonicalId, match, matches, matchesError, isMatchLoading, notFound, balls, ballsError, isBallsLoading: isBallsLoading && !ballsData, feedStatus, predictions: serverPredictions ?? [], registerPrediction, refresh }), [ canonicalId, match, matches, matchesError, isMatchLoading, notFound, balls, ballsError, isBallsLoading, ballsData, feedStatus, serverPredictions, registerPrediction, refresh]
+    const effectiveFeedStatus: FeedStatus = matchIsLive ? feedStatus : 'idle'
+
+    const value = useMemo<MatchRoomContextValue>(() => ({ matchId: canonicalId, match, matches, matchesError, isMatchLoading, notFound, balls, ballsError, isBallsLoading: isBallsLoading && !ballsData, initialBallSeq, feedStatus: effectiveFeedStatus, predictions: serverPredictions ?? [], registerPrediction, refresh }), [ canonicalId, match, matches, matchesError, isMatchLoading, notFound, balls, ballsError, isBallsLoading, ballsData, initialBallSeq, effectiveFeedStatus, serverPredictions, registerPrediction, refresh]
     )
 
     return <MatchRoomContext.Provider value={value}>{children}</MatchRoomContext.Provider>

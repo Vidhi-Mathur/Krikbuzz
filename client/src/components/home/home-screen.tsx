@@ -1,11 +1,13 @@
 'use client'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useSyncExternalStore } from 'react'
 import Link from 'next/link'
 import useSWR from 'swr'
 import { ArrowRight, MessageCircle, Radio, Sparkles, Target, Trophy, type LucideIcon } from 'lucide-react'
-import { enrichMatchWithBalls } from '@/lib/api/adapters'
+import { enrichMatchWithBalls, mergeBalls } from '@/lib/api/adapters'
 import { api } from '@/lib/api/client'
 import { errorMessage } from '@/lib/api/errors'
+import { openMatchSocket } from '@/lib/api/socket'
+import type { BallsState } from '@/lib/api/types'
 import { formatLongDate } from '@/lib/format'
 import { currentInnings, lastOverFromBalls, openPredictionOver } from '@/lib/match'
 import { useMatches } from '@/hooks/use-matches'
@@ -73,20 +75,80 @@ return (
     </div>
 )}
 
-export function HomeScreen(){
-    const [todayLabel, setTodayLabel] = useState('')
-    const { matches, error, isLoading, mutate } = useMatches()
+const emptySubscribe = () => () => {}
+const getServerTodayLabel = () => ''
+let cachedDayKey = ''
+let cachedDayLabel = ''
+function getTodayLabel() {
+    const key = new Date().toDateString()
+    if (key !== cachedDayKey) {
+        cachedDayKey = key
+        cachedDayLabel = formatLongDate(new Date())
+    }
+    return cachedDayLabel
+}
 
-    useEffect(() => {
-        setTodayLabel(formatLongDate(new Date()))
-    }, [])
+export function HomeScreen(){
+    const todayLabel = useSyncExternalStore(emptySubscribe, getTodayLabel, getServerTodayLabel)
+    const { matches, error, isLoading, mutate } = useMatches()
     const liveMatch = matches.find((match) => match.status === 'live') ?? null
     const upcoming = matches.filter((match) => match.status === 'upcoming')
     .sort((a, b) => new Date(a.startTime).getTime() - new Date(b.startTime).getTime())
     const completed = matches.filter((match) => match.status === 'completed')
     .sort((a, b) => new Date(b.startTime).getTime() - new Date(a.startTime).getTime())
 
-    const { data: liveBalls } = useSWR(liveMatch ? ['balls', liveMatch.id] : null, () => api.balls.list(liveMatch!.id, 0), { refreshInterval: 15000, revalidateOnFocus: true }) 
+    const liveMatchId = liveMatch?.id ?? null
+    const liveMatchIsLive = liveMatch?.status === 'live'
+
+    const { data: liveBalls, mutate: mutateLiveBalls } = useSWR<BallsState>(
+        liveMatchId ? ['balls', liveMatchId] : null,
+        () => api.balls.list(liveMatchId!, 0),
+        { revalidateOnFocus: false, keepPreviousData: true },
+    )
+
+    const liveBallsRef = useRef(liveBalls)
+
+    useEffect(() => {
+        liveBallsRef.current = liveBalls
+    }, [liveBalls])
+
+    useEffect(() => {
+        if(!liveMatchId || !liveMatchIsLive) return
+        const since = liveBallsRef.current?.lastSeq ?? 0
+        const socket = openMatchSocket(liveMatchId, since, {
+            onStatus: () => {},
+            onReplay: (replayed) => {
+                void mutateLiveBalls((current) => mergeBalls(current, replayed), { revalidate: false })
+            },
+            onEvent: (event) => {
+                if(event.type === 'ball'){
+                    void mutateLiveBalls((current) => mergeBalls(current, [event.ball]), { revalidate: false })
+                    if(event.match){
+                        const nextMatch = event.match
+                        void mutate((list) => (list ? list.map((item) => (item.id === liveMatchId ? nextMatch : item)) : list), { revalidate: false })
+                    }
+                }
+                else if(event.type === 'commentary'){
+                    void mutateLiveBalls((current) => {
+                        if(!current) return current
+                        return {
+                            ...current,
+                            balls: current.balls.map((ball) => (ball.seq === event.seq ? { ...ball, text: event.content } : ball)),
+                        }
+                    }, { revalidate: false })
+                }
+                else if(event.type === 'match_update'){
+                    const nextMatch = event.match
+                    void mutate((list) => (list ? list.map((item) => (item.id === liveMatchId ? nextMatch : item)) : list), { revalidate: false })
+                    const firstInn = nextMatch.innings[0]
+                    if(nextMatch.innings.length === 1 && firstInn && firstInn.legalBalls === 0 && firstInn.runs === 0){
+                        void mutateLiveBalls({ balls: [], lastSeq: 0 }, { revalidate: false })
+                    }
+                }
+            },
+        })
+        return () => socket.close()
+    }, [liveMatchId, liveMatchIsLive, mutate, mutateLiveBalls])
 
     const enrichedLiveMatch = liveMatch ? enrichMatchWithBalls(liveMatch, liveBalls?.balls ?? []) : null
     const liveInnings = currentInnings(enrichedLiveMatch)
@@ -137,17 +199,17 @@ export function HomeScreen(){
                     <HeroSkeleton />
                 ): error && matches.length === 0? (
                     <ErrorPanel title="Could not load matches" message={errorMessage(error)} onRetry={() => void mutate()} />
-                ): liveMatch? (
+                ): enrichedLiveMatch? (
                     <>
                     <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
-                        <ScoreboardHero match={liveMatch} actions={
+                        <ScoreboardHero match={enrichedLiveMatch} actions={
                             <>
-                            <Link href={`/matches/${liveMatch.id}`} className={buttonClasses({ variant: 'primary', size: 'md' })}>
+                            <Link href={`/matches/${enrichedLiveMatch.id}`} className={buttonClasses({ variant: 'primary', size: 'md' })}>
                                 Open match centre
                                 <ArrowRight className="size-4" aria-hidden="true" />
                             </Link>
                             {predictionOver ? (
-                                <Link href={`/matches/${liveMatch.id}?tab=predict`} className={buttonClasses({ variant: 'outline', size: 'md' })}>
+                                <Link href={`/matches/${enrichedLiveMatch.id}?tab=predict`} className={buttonClasses({ variant: 'outline', size: 'md' })}>
                                     <Target className="size-4" aria-hidden="true" />
                                     Predict over {predictionOver.overNumber}
                                 </Link>
