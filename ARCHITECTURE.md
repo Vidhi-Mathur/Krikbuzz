@@ -16,7 +16,7 @@ flowchart TB
     PG[("PostgreSQL (krikbuzz)")]
     Upstash[("Upstash Redis (Rate Limiting)")]
     MemRL["In-Memory Rate Limit Fallback"]
-    Gemini["Google Gemini API (gemini-2.0-flash)"]
+    Gemini["Google Gemini API (gemini-3.8-flash)"]
 
     Browser -- "HTTPS / REST (Bearer JWT)" --> REST
     Browser -- "WSS /ws?matchId=...&since=..." --> WS
@@ -42,7 +42,7 @@ flowchart TB
 - **Ball Simulator (`server/src/services/simulator.ts` & `generate.ts`)**: Starts automatically at server boot for the `demo` match if `status === "LIVE"`, generating one weighted delivery every `2500 ms` and supporting admin-triggered single-ball stepping via `POST /api/matches/:id/simulate`.
 - **PostgreSQL + Prisma 7 (`server/prisma/schema.prisma`)**: Source of truth for users, matches, innings, sequenced balls, ball commentary, predictions, and fan chat, connected via `@prisma/adapter-pg`.
 - **Upstash Redis (`server/src/config/ratelimit.ts`)**: Used exclusively for sliding-window rate limiting on fan chat (`5 / 10s`) and Ask Match (`5 / 1m`), with an automatic per-process in-memory fallback when Upstash env vars are absent or unreachable. (Redis is **not** used for WebSocket pub/sub or response caching.)
-- **Google Gemini (`server/src/services/ai.ts`)**: Called via `fetch` to `gemini-2.0-flash` for per-ball commentary, second-stage chat moderation, and open-ended grounded Q&A.
+- **Google Gemini (`server/src/services/ai.ts`)**: Called via `fetch` to `gemini-3.8-flash` for per-ball commentary, second-stage chat moderation, and open-ended grounded Q&A.
 
 ---
 
@@ -233,7 +233,7 @@ erDiagram
 
 ### 6. Asking the Match a Question
 1. `POST /api/matches/:id/ask` passes `aiRateLimitMiddleware` (`5` requests / `1m` per user/IP) and `validateBody(askSchema)`.
-2. `askMatchQuestion` queries `Match`, `Innings`, and all `Ball` rows for the match, aggregates exact batter/bowler/extras stats in memory, answers common cricket/refusal patterns deterministically, or prompts `gemini-2.0-flash` with `databaseFacts` JSON.
+2. `askMatchQuestion` queries `Match`, `Innings`, and all `Ball` rows for the match, aggregates exact batter/bowler/extras stats in memory, answers common cricket/refusal patterns deterministically, or prompts `gemini-3.8-flash` with `databaseFacts` JSON.
 
 ---
 
@@ -285,7 +285,7 @@ Implemented in `server/src/services/broadcast.ts` and `client/src/lib/api/socket
 
 ## AI Integration
 
-All LLM calls share `callLlmText(systemPrompt, userPrompt, timeoutMs)` in `server/src/services/ai.ts`, which sends a `POST` request to `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent` with `temperature: 0.2`, `maxOutputTokens: 200`, and an `AbortController` timeout, returning `null` on any HTTP/network/timeout failure.
+All LLM calls share `callLlmText(systemPrompt, userPrompt, timeoutMs)` in `server/src/services/ai.ts`, which sends a `POST` request to `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent` with `temperature: 0.2`, `maxOutputTokens: 200`, and an `AbortController` timeout, returning `null` on any HTTP/network/timeout failure.
 
 1. **Ball-by-Ball Commentary (`generateBallCommentary`)**
    - **Prompt/Context**: Instructed to write one sentence using *only* the single-ball JSON (`over`, `delivery`, `batsman`, `bowler`, `batsmanRuns`, `extras`, `totalRuns`, `extraType`, `isWicket`, `wicketType`, `teamScore`), explicitly forbidding invented stats/venues.
